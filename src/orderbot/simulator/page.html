@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order bot simulator</title>
+<style>
+  :root {
+    --page: #ece7de; --panel: #fffdf9; --ink: #2a2622; --soft: #756c61; --line: #ddd4c6;
+    --bot: #f4efe6; --me: #8a4b2a; --me-ink: #fffaf5; --key: #fff; --accent: #8a4b2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #1b1917; --panel: #25221f; --ink: #f0eae1; --soft: #a99f92; --line: #3b3631;
+      --bot: #322e2a; --me: #b56a43; --me-ink: #1b1210; --key: #2b2724; --accent: #e09a73;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--page); color: var(--ink);
+    font: 15px/1.45 system-ui, sans-serif; display: flex; flex-direction: column;
+  }
+  header { padding: 14px 20px 0; max-width: 940px; width: 100%; margin: 0 auto; }
+  header h1 { font-size: 17px; margin: 0; }
+  header p { margin: 2px 0 0; color: var(--soft); font-size: 14px; }
+  main {
+    flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+    max-width: 940px; width: 100%; margin: 0 auto; padding: 14px 20px 20px;
+  }
+  .phone {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    display: flex; flex-direction: column; height: calc(100vh - 100px); min-height: 460px;
+    position: relative; overflow: hidden;
+  }
+  .who {
+    padding: 11px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 10px;
+    align-items: baseline; justify-content: space-between;
+  }
+  .who strong { font-size: 15px; }
+  .who span { color: var(--soft); font-size: 13px; }
+  .who select {
+    font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; margin-left: -7px;
+  }
+  .chat { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .message { max-width: 88%; align-self: flex-start; }
+  .message.me { align-self: flex-end; }
+  .bubble {
+    background: var(--bot); padding: 8px 12px; border-radius: 12px 12px 12px 3px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .me .bubble { background: var(--me); color: var(--me-ink); border-radius: 12px 12px 3px 12px; }
+  .bubble a { color: var(--accent); }
+  .keys { display: grid; gap: 5px; margin-top: 5px; }
+  .keys div { display: flex; gap: 5px; }
+  button {
+    font: inherit; font-size: 14px; color: var(--ink); background: var(--key);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; cursor: pointer;
+  }
+  .keys button { flex: 1; min-width: 34px; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px;
+  }
+  .toast {
+    position: absolute; left: 50%; top: 58px; transform: translateX(-50%); width: max-content;
+    max-width: 86%; background: var(--ink); color: var(--panel); border-radius: 8px;
+    padding: 8px 13px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  .toast.on { opacity: 1; }
+  .contact { padding: 0 12px 8px; }
+  .contact button { width: 100%; }
+  form { display: flex; gap: 8px; padding: 11px 12px; border-top: 1px solid var(--line); }
+  input {
+    flex: 1; min-width: 0; font: inherit; color: inherit; background: transparent;
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px;
+  }
+  [hidden] { display: none !important; }
+  @media (max-width: 720px) {
+    main { grid-template-columns: 1fr; }
+    .phone { height: 80vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Order bot simulator</h1>
+  <p>Simulated chats. The bot is real, but nothing here goes through Telegram.</p>
+</header>
+<main id="phones"></main>
+<template id="phone">
+  <section class="phone">
+    <div class="who"><strong></strong><select aria-label="Customer"></select><span></span></div>
+    <div class="chat" aria-live="polite"></div>
+    <div class="toast" role="status"></div>
+    <div class="contact" hidden><button type="button">Share my phone number</button></div>
+    <form><input aria-label="Message" placeholder="Write a message" autocomplete="off">
+      <button>Send</button></form>
+  </section>
+</template>
+<script>
+const phones = [];
+let people = [];
+
+async function act(body) {
+  await fetch("/act", { method: "POST", body: JSON.stringify(body) });
+  setTimeout(refresh, 60);
+}
+
+function makePhone(owner) {
+  const root = document.getElementById("phone").content.firstElementChild.cloneNode(true);
+  const phone = { root, owner, person: null, seen: "", toast: {} };
+  const select = root.querySelector("select");
+  select.hidden = owner;
+  root.querySelector("strong").hidden = !owner;
+  select.addEventListener("change", () => { phone.person = Number(select.value); phone.seen = ""; draw(); });
+  root.querySelector("form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = root.querySelector("input");
+    if (input.value.trim()) act({ person: phone.person, text: input.value });
+    input.value = "";
+  });
+  root.querySelector(".contact button")
+    .addEventListener("click", () => act({ person: phone.person, contact: true }));
+  document.getElementById("phones").append(root);
+  phones.push(phone);
+}
+
+function bubble(phone, message) {
+  const item = document.createElement("div");
+  item.className = message.bot ? "message" : "message me";
+  const text = document.createElement("div");
+  text.className = "bubble";
+  // The server has already checked that bot text holds only the few tags Telegram allows.
+  if (message.bot) text.innerHTML = message.html; else text.textContent = message.text;
+  item.append(text);
+  const rows = message.markup?.inline_keyboard ?? [];
+  if (rows.length) {
+    const keys = document.createElement("div");
+    keys.className = "keys";
+    for (const row of rows) {
+      const line = document.createElement("div");
+      for (const key of row) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = key.text;
+        button.addEventListener("click", () =>
+          act({ person: phone.person, message: message.id, data: key.callback_data }));
+        line.append(button);
+      }
+      keys.append(line);
+    }
+    item.append(keys);
+  }
+  return item;
+}
+
+function draw() {
+  for (const phone of phones) {
+    const choices = people.filter((person) => person.owner === phone.owner);
+    const select = phone.root.querySelector("select");
+    if (!select.options.length) {
+      select.append(...choices.map((person) => new Option(person.name, person.id)));
+      phone.person = choices[0].id;
+    }
+    const person = choices.find((one) => one.id === phone.person);
+    phone.root.querySelector("strong").textContent = person.name;
+    phone.root.querySelector("span").textContent = phone.owner ? "Owner" : "Customer";
+    const key = JSON.stringify(person.messages);
+    if (key !== phone.seen) {
+      const chat = phone.root.querySelector(".chat");
+      const nearEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
+      const grew = !phone.seen || person.messages.length !== JSON.parse(phone.seen).length;
+      phone.seen = key;
+      chat.replaceChildren(...person.messages.map((message) => bubble(phone, message)));
+      if (nearEnd || grew) chat.scrollTop = chat.scrollHeight;
+    }
+    const offers = person.messages.filter((m) => m.markup?.keyboard || m.markup?.remove_keyboard);
+    phone.root.querySelector(".contact").hidden = !offers.at(-1)?.markup.keyboard;
+    if (person.toast && person.toast.number !== phone.toast[person.id]) {
+      const toast = phone.root.querySelector(".toast");
+      toast.textContent = person.toast.text;
+      if (person.id in phone.toast || person.toast.number === 1) {
+        toast.classList.add("on");
+        clearTimeout(phone.timer);
+        phone.timer = setTimeout(() => toast.classList.remove("on"), person.toast.alert ? 4500 : 2000);
+      }
+      phone.toast[person.id] = person.toast.number;
+    }
+  }
+}
+
+async function refresh() {
+  try {
+    people = await (await fetch("/state")).json();
+    draw();
+  } catch { /* The demo was stopped. */ }
+}
+
+makePhone(false);
+makePhone(true);
+refresh();
+setInterval(refresh, 400);
+</script>
+</body>
+</html>

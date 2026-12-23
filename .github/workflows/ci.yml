@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+
+  test:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - run: uv run pytest --cov --cov-report=term --cov-fail-under=95
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build --tag orderbot .
+      - name: The image refuses to start without a token
+        run: |
+          code=0
+          docker run --rm orderbot || code=$?
+          test "$code" = 2
+      - name: The image runs the bot against the stand-in
+        run: |
+          docker run --detach --name demo --read-only --tmpfs /tmp orderbot demo
+          for attempt in $(seq 20); do
+            sleep 1
+            if docker exec demo python -c "
+          import json, urllib.request
+          people = json.load(urllib.request.urlopen('http://127.0.0.1:8090/state'))
+          assert any('Copper Ladle' in m['text'] for m in people[1]['messages'])
+          "; then exit 0; fi
+          done
+          docker logs demo
+          exit 1
+      - name: It stops promptly when asked
+        run: |
+          docker stop --time 8 demo
+          test "$(docker inspect --format '{{.State.ExitCode}}' demo)" = 0

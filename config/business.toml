@@ -1,0 +1,66 @@
+# Everything about the business. Prices are written the way you would write them on a menu.
+#
+# The [hours] and [[menu]] parts are only read the first time the bot starts. After that the
+# owner changes them in Telegram, and the bot keeps them in its database.
+
+[business]
+name = "Copper Ladle Kitchen"
+about = "Slow-cooked bowls, warm flatbreads and proper puddings."
+address = "12 Example Street, Sampletown"
+phone = "+1 555 0100"
+timezone = "America/Chicago"
+
+[currency]
+symbol = "$"
+decimals = 2
+
+[orders]
+pickup = true
+delivery = true
+prep_minutes = 30          # The shortest time between an order and the food being ready
+slot_minutes = 30          # The gap between the times a customer can choose
+days_ahead = 2             # 0 means only today
+tax_percent = 8.25         # Added to the food, not to the delivery fee
+delivery_fee = 3.50
+delivery_minimum = 15.00   # Food needed before delivery is possible
+free_delivery_over = 40.00 # Leave this line out if delivery always costs the same
+remind_after_minutes = 5   # Nudge the owner about an unanswered order; 0 turns it off
+
+[hours]
+mon = "closed"
+tue = "11:00-14:00, 17:00-21:00"
+wed = "11:00-14:00, 17:00-21:00"
+thu = "11:00-14:00, 17:00-21:00"
+fri = "11:00-22:00"
+sat = "11:00-22:00"
+sun = "12:00-20:00"
+
+[[menu]]
+category = "Bowls"
+items = [
+    { name = "Smoky lentil bowl", price = 9.50, description = "Red lentils, charred peppers, yoghurt and herbs." },
+    { name = "Braised beef bowl", price = 12.75, description = "Eight-hour beef over rice with pickled onions." },
+    { name = "Lemon chicken bowl", price = 11.25, description = "Grilled thigh, green rice, cucumber and mint." },
+    { name = "Slow lamb shank", price = 16.90, description = "One big batch a day. When it's gone, it's gone.", stock = 8 },
+]
+
+[[menu]]
+category = "Flatbreads"
+items = [
+    { name = "Garlic flatbread", price = 3.95, description = "Baked to order with garlic butter." },
+    { name = "Cheese and chilli flatbread", price = 5.45, description = "Three cheeses and a slow burn." },
+]
+
+[[menu]]
+category = "Puddings"
+items = [
+    { name = "Rice pudding", price = 4.60, description = "Cardamom, pistachio and a little orange." },
+    { name = "Sticky date cake", price = 5.25, description = "Warm, with toffee sauce." },
+]
+
+[[menu]]
+category = "Drinks"
+items = [
+    { name = "Mint lemonade", price = 3.25, description = "Pressed this morning." },
+    { name = "Spiced tea", price = 2.40 },
+]
