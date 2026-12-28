@@ -28,6 +28,9 @@ class Status(StrEnum):
         return self in {Status.COMPLETED, Status.REJECTED, Status.CANCELLED}
 
 
+# Who turned an order down when no person did, and what the customer reads.
+NOBODY = 0
+UNANSWERED = "Nobody could answer it in time."
 OPEN = [status for status in Status if not status.finished]
 
 
@@ -209,6 +212,19 @@ class Orders:
             )
         return self.get(order.id)
 
+    def expect_at(self, order_id: int, due_at: int, *, actor_id: int) -> Order:
+        """Give an order in the making another time, once."""
+        order = self.get(order_id)
+        if order.status not in {Status.ACCEPTED, Status.PREPARING}:
+            raise ShopError(f"Order #{order.id} is {order.status.replace('_', ' ')} now.")
+        if order.due_at == due_at:
+            raise AlreadyDone(f"Order #{order.id} already has that time.")
+        if due_at <= self.clock.timestamp():
+            raise ShopError("That time has passed. Please pick another.")
+        self.db.execute("UPDATE orders SET due_at = ? WHERE id = ?", due_at, order.id)
+        self.log(order.id, order.status, actor_id)
+        return self.get(order.id)
+
     def log(self, order_id: int, status: Status, actor_id: int) -> None:
         self.db.execute(
             "INSERT INTO order_events (order_id, status, actor_id, at) VALUES (?, ?, ?, ?)",
@@ -232,13 +248,38 @@ class Orders:
         return missing
 
     def due_for_reminder(self, after_minutes: int) -> list[Order]:
-        """New orders nobody has answered for a while, each returned once."""
+        """New orders nobody has answered: after a while, then each time after twice as long."""
         if after_minutes <= 0:
             return []
+        now = self.clock.timestamp()
         rows = self.db.all(
-            "SELECT * FROM orders WHERE status = 'placed' AND NOT reminded AND placed_at <= ?",
-            self.clock.timestamp() - after_minutes * 60,
+            "SELECT * FROM orders WHERE status = 'placed' AND placed_at + ? * (1 << reminded) <= ?",
+            after_minutes * 60,
+            now,
         )
         for row in rows:
-            self.db.execute("UPDATE orders SET reminded = 1 WHERE id = ?", row["id"])
+            waited = (now - row["placed_at"]) // (after_minutes * 60)
+            self.db.execute(
+                "UPDATE orders SET reminded = ? WHERE id = ?", waited.bit_length(), row["id"]
+            )
         return [self._order(row) for row in rows]
+
+    def give_up_on(self, after_minutes: int) -> list[Order]:
+        """Turn down the new orders nobody has answered in time, and return them.
+
+        An order for a chosen time can wait until that time comes, since a shop may only see it
+        when it opens.
+        """
+        if after_minutes <= 0:
+            return []
+        now = self.clock.timestamp()
+        rows = self.db.all(
+            "SELECT id FROM orders WHERE status = 'placed' AND "
+            "CASE WHEN asap THEN placed_at + ? ELSE due_at END <= ?",
+            after_minutes * 60,
+            now,
+        )
+        return [
+            self.move(row["id"], Status.REJECTED, actor_id=NOBODY, reason=UNANSWERED)
+            for row in rows
+        ]

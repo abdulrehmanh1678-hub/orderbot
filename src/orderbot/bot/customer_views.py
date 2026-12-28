@@ -408,5 +408,12 @@ def status_notice(shop: Shop, order: Order) -> str:
     return f"Sorry, we {verb} order #{order.id}.{reason}"
 
 
+def new_time_notice(shop: Shop, order: Order) -> str:
+    what = "with you" if order.delivery else "ready"
+    return f"The time for order #{order.id} has changed. It should be {what} " + (
+        f"{order_time_text(shop, order)}."
+    )
+
+
 def _total(shop: Shop, order: Order) -> str:
     return shop.money.format(order.totals.total)

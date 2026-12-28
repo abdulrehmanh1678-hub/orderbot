@@ -59,6 +59,7 @@ class OrderRules(_Strict):
     delivery_minimum: Decimal = Decimal(0)
     free_delivery_over: Decimal | None = None
     remind_after_minutes: Annotated[int, Field(ge=0, le=240)] = 5
+    give_up_after_minutes: Annotated[int, Field(ge=0, le=1440)] = 60
 
     @model_validator(mode="after")
     def _makes_sense(self) -> OrderRules:

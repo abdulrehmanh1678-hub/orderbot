@@ -80,6 +80,13 @@ class MoveOrder(CallbackData, prefix="move"):
     minutes: int = 0
 
 
+class ExpectAt(CallbackData, prefix="late"):
+    """``at`` is a Unix time, so a second tap asks for the same time again."""
+
+    id: int
+    at: int
+
+
 class GiveReason(CallbackData, prefix="why"):
     id: int
     to: str

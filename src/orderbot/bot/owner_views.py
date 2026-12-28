@@ -10,6 +10,7 @@ from orderbot.bot.callbacks import (
     EditCategory,
     EditHours,
     EditItem,
+    ExpectAt,
     GiveReason,
     Go,
     MoveOrder,
@@ -39,6 +40,7 @@ REASONS = [
     "We're about to close.",
 ]
 READY_IN = [15, 20, 30, 45, 60, 90]
+NEW_TIME_IN = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 _PANEL = [button("Owner's panel", Admin(to="home"))]
 
 
@@ -136,6 +138,8 @@ def order_card(shop: Shop, order: Order, *, in_list: bool = False) -> Screen:
     if order.status is Status.PLACED:
         rows[0].append(button("Turn down", OwnerOrder(id=order.id, act="rejected")))
     elif not order.status.finished:
+        if order.status in {Status.ACCEPTED, Status.PREPARING}:
+            rows.append([button("Change the time", OwnerOrder(id=order.id, act="time"))])
         rows.append([button("Cancel order", OwnerOrder(id=order.id, act="cancelled"))])
     if in_list:
         rows.append([button("Open orders", Admin(to="orders"))])
@@ -150,6 +154,20 @@ def ask_ready_time(order: Order) -> Screen:
     ]
     return f"When will order #{order.id} be {what}?", keyboard(
         *grid(choices, 3), [button("Back", OwnerOrder(id=order.id))]
+    )
+
+
+def ask_new_time(shop: Shop, order: Order) -> Screen:
+    """The times are fixed when the question is asked, so a late tap still means the same."""
+    now = shop.clock.timestamp()
+    times = [now - now % 60 + minutes * 60 for minutes in NEW_TIME_IN]
+    choices = [
+        button(f"{shop.schedule.local(at):%H:%M}", ExpectAt(id=order.id, at=at)) for at in times
+    ]
+    what = "with the customer" if order.delivery else "ready"
+    return (
+        f"When will order #{order.id} be {what} now? The customer will get a message.",
+        keyboard(*grid(choices, 3), [button("Back", OwnerOrder(id=order.id))]),
     )
 
 

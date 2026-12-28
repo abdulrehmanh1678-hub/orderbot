@@ -29,6 +29,7 @@ from pydantic import ValidationError
 
 from orderbot.bot.callbacks import OwnerOrder
 from orderbot.bot.customer import customer_router
+from orderbot.bot.customer_views import status_notice
 from orderbot.bot.middleware import StopTyping, UnitOfWork
 from orderbot.bot.outbox import Courier, Outbox
 from orderbot.bot.owner import owner_router
@@ -197,9 +198,21 @@ class App:
             await asyncio.sleep(CHORES_EVERY)
 
     def do_chores(self) -> None:
-        """Remind owners of orders nobody has answered, and forget old update ids."""
+        """See to orders nobody has answered, and forget old update ids."""
+        orders, options = self.shop.orders, self.shop.options
         with self.db.transaction():
-            for order in self.shop.orders.due_for_reminder(self.shop.options.remind_after_minutes):
+            for order in orders.give_up_on(options.give_up_after_minutes):
+                self.outbox.send(order.customer_id, status_notice(self.shop, order))
+                for owner in self.settings.owner_ids:
+                    self.outbox.card(owner, order.id)
+                    self.outbox.send(
+                        owner,
+                        f"Nobody answered order #{order.id} in time, so I turned it down "
+                        "and told the customer.",
+                    )
+            # Nobody has to wake up for an order that is meant for tomorrow.
+            awake = self.shop.schedule.within_hours()
+            for order in orders.due_for_reminder(options.remind_after_minutes) if awake else []:
                 for owner in self.settings.owner_ids:
                     self.outbox.send(
                         owner,

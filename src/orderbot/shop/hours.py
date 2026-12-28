@@ -181,9 +181,12 @@ class Schedule:
         today = self.today()
         return self._windows(today - timedelta(days=1), today + timedelta(days=self.days_ahead + 1))
 
-    def is_open(self) -> bool:
+    def within_hours(self) -> bool:
         now = self.clock.now()
-        return not self.paused and any(opens <= now < closes for opens, closes in self._upcoming())
+        return any(opens <= now < closes for opens, closes in self._upcoming())
+
+    def is_open(self) -> bool:
+        return not self.paused and self.within_hours()
 
     def next_opening(self) -> datetime | None:
         now = self.clock.now()

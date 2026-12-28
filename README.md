@@ -39,6 +39,9 @@ owner on the right.
 - Each new order arrives as one message that stays up to date, with a button for the next step:
   accept with a ready time, start preparing, ready, out for delivery, paid.
 - Turn an order down with a reason, which the customer sees.
+- Change the time when the kitchen runs late, and the customer hears about it.
+- Get a reminder of an order that waits for an answer. After an hour without one, the bot turns the
+  order down itself, so no customer waits for food that isn't coming.
 - Change prices, names, descriptions and sections, mark things as sold out, or set how many portions
   are left.
 - Set opening hours for each day, including split shifts and closing after midnight, add days off,
@@ -132,7 +135,7 @@ uv run pytest
 uv run ruff check . && uv run mypy
 ```
 
-There are 298 tests. Most hold whole conversations: the real bot runs, talks HTTP to the stand-in,
+There are 305 tests. Most hold whole conversations: the real bot runs, talks HTTP to the stand-in,
 and simulated people press the buttons they can see. The stand-in refuses what Telegram documents as
 errors, such as broken markup, button data over 64 bytes, or an edit that changes nothing. Other
 tests drop connections, return errors, block the bot, and let four people press random buttons with

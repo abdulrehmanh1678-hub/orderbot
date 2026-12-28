@@ -189,6 +189,96 @@ async def test_a_forgotten_order_is_brought_up_once(world: World):
     assert "is accepted" in world.sam.screen
 
 
+def answers(world: World, words: str) -> list[str]:
+    return [text for text in world.owner.texts if words in text]
+
+
+async def look(world: World, **later: float) -> None:
+    world.clock.advance(**later)
+    world.app.do_chores()
+    await world.settle()
+
+
+async def test_reminders_come_less_and_less_often(world: World):
+    await world.sam.order_pickup()
+    minutes = []
+    for minute in range(1, 59):
+        before = len(answers(world, "still waiting"))
+        await look(world, minutes=1)
+        if len(answers(world, "still waiting")) > before:
+            minutes.append(minute)
+    assert minutes == [5, 10, 20, 40]
+
+
+async def test_nobody_is_woken_for_an_order_for_tomorrow(world: World):
+    world.clock.set(FRIDAY_NOON.replace(hour=23))
+    await world.sam.fill_cart()
+    await world.sam.tap("Cart", "Check out", "Pickup", "Tomorrow", "18:00")
+    await world.sam.say("+1 555 0142")
+    await world.sam.tap("Place order")
+    await look(world, hours=3)
+    assert answers(world, "still waiting") == []
+    await look(world, hours=9, minutes=5)  # Just after opening on Saturday
+    assert len(answers(world, "still waiting")) == 1
+    assert world.app.shop.orders.get(1).status is Status.PLACED
+    await look(world, hours=7)
+    assert world.app.shop.orders.get(1).status is Status.REJECTED
+
+
+async def test_an_order_nobody_answers_is_turned_down(world: World):
+    sam = world.sam
+    await sam.say("/menu")
+    await sam.tap("Bowls", "Slow lamb shank", "Add to cart", "Cart", "Check out", "Pickup")
+    await sam.tap("As soon as possible")
+    await sam.say("+1 555 0142")
+    await sam.tap("Place order")
+    assert world.app.shop.catalog.item(4).stock == 7
+    await look(world, minutes=59)
+    assert world.app.shop.orders.get(1).status is Status.PLACED
+    await look(world, minutes=2)
+    await look(world, minutes=2)
+    assert sam.screen == "Sorry, we couldn't take order #1. Reason: Nobody could answer it in time."
+    assert len(answers(world, "Nobody answered order #1 in time")) == 1
+    assert len(answers(world, "Order #1: turned down")) == 1
+    assert world.app.shop.catalog.item(4).stock == 8
+    await world.owner.press_data("move:1:accepted:15")
+    assert "so that can't be done any more" in world.owner.toast
+
+
+async def test_orders_can_wait_for_ever(make_world):
+    world: World = await make_world(give_up_after_minutes=0, remind_after_minutes=0)
+    await world.sam.order_pickup()
+    await look(world, days=2)
+    assert world.app.shop.orders.get(1).status is Status.PLACED
+    assert answers(world, "still waiting") == []
+
+
+async def test_a_kitchen_that_runs_late_tells_the_customer(world: World):
+    owner, sam = world.owner, world.sam
+    await sam.order_pickup()
+    await owner.tap("Accept", "15 min", "Change the time")
+    assert owner.labels[:3] == ["12:05", "12:10", "12:15"]
+    world.clock.advance(minutes=3)
+    await owner.tap_quickly("12:45", times=3)
+    late = "The time for order #1 has changed. It should be ready today at about 12:45."
+    assert [text for text in sam.texts if "has changed" in text] == [late]
+    assert "When: today at about 12:45" in owner.screen
+    assert owner.toast == "Order #1 already has that time."
+    await sam.tap("See the order")
+    assert "When: today at about 12:45" in sam.screen
+
+    await owner.tap("Change the time")
+    old = owner.find("12:")
+    await owner.tap("Back")
+    world.clock.advance(minutes=30)
+    await owner.press_data(old[1])
+    assert owner.toast == "That time has passed. Please pick another."
+    await owner.tap("Start preparing", "Mark as ready")
+    assert "Change the time" not in owner.labels
+    await owner.press_data(f"late:1:{world.clock.timestamp() + 600}")
+    assert owner.toast == "Order #1 is ready now."
+
+
 async def test_old_buttons_change_nothing(world: World):
     owner = world.owner
     await world.sam.order_pickup()

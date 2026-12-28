@@ -19,6 +19,7 @@ from orderbot.bot.callbacks import (
     EditCategory,
     EditHours,
     EditItem,
+    ExpectAt,
     GiveReason,
     MoveOrder,
     MyOrder,
@@ -87,6 +88,13 @@ def owner_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
         in_list = own_card is None or own_card != reply.tapped_message
         reply.show(views.order_card(shop, order, in_list=in_list))
 
+    def tell_everyone(order: Order, news: str) -> None:
+        """Tell the customer, and bring every owner's card up to date."""
+        see = keyboard([button("See the order", MyOrder(id=order.id))])
+        outbox.send(order.customer_id, news, see)
+        for owner in owner_ids:
+            outbox.card(owner, order.id)
+
     def move(
         reply: Reply,
         shop: Shop,
@@ -110,13 +118,7 @@ def owner_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
         except ShopError as error:
             reply.toast(str(error), alert=True)
         else:
-            outbox.send(
-                order.customer_id,
-                customer_views.status_notice(shop, order),
-                keyboard([button("See the order", MyOrder(id=order.id))]),
-            )
-            for owner in owner_ids:
-                outbox.card(owner, order.id)
+            tell_everyone(order, customer_views.status_notice(shop, order))
             reply.toast(f"Order #{order.id}: {STATUS_WORDS[order.status]}.")
         if reply.tapped_message is not None:
             show_order(reply, shop, shop.orders.get(order_id))
@@ -195,6 +197,8 @@ def owner_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
         order, act = shop.orders.get(callback_data.id), callback_data.act
         if act == "accept" and order.can_become(Status.ACCEPTED):
             reply.show(views.ask_ready_time(order))
+        elif act == "time" and order.status in {Status.ACCEPTED, Status.PREPARING}:
+            reply.show(views.ask_new_time(shop, order))
         elif act in {Status.REJECTED, Status.CANCELLED} and order.can_become(Status(act)):
             reply.show(views.ask_reason(order, Status(act)))
             await state.set_state(Asking.reason)
@@ -210,6 +214,23 @@ def owner_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
     ) -> None:
         target = Status(callback_data.to)
         move(reply, shop, callback_data.id, target, minutes=callback_data.minutes or None)
+
+    @router.callback_query(ExpectAt.filter())
+    async def new_time(
+        query: CallbackQuery, callback_data: ExpectAt, reply: Reply, shop: Shop
+    ) -> None:
+        try:
+            order = shop.orders.expect_at(
+                callback_data.id, callback_data.at, actor_id=reply.chat_id
+            )
+        except AlreadyDone as error:
+            reply.toast(str(error))
+        except ShopError as error:
+            reply.toast(str(error), alert=True)
+        else:
+            tell_everyone(order, customer_views.new_time_notice(shop, order))
+            reply.toast("The customer knows.")
+        show_order(reply, shop, shop.orders.get(callback_data.id))
 
     @router.callback_query(GiveReason.filter())
     async def give_reason(

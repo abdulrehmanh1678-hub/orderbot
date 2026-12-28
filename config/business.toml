@@ -24,7 +24,8 @@ tax_percent = 8.25         # Added to the food, not to the delivery fee
 delivery_fee = 3.50
 delivery_minimum = 15.00   # Food needed before delivery is possible
 free_delivery_over = 40.00 # Leave this line out if delivery always costs the same
-remind_after_minutes = 5   # Nudge the owner about an unanswered order; 0 turns it off
+remind_after_minutes = 5   # Nudge the owner about an unanswered order, then after 10, 20 and so on. 0: never
+give_up_after_minutes = 60 # Turn an order down when nobody has answered it for so long. 0: never
 
 [hours]
 mon = "closed"
