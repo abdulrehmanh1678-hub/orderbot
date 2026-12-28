@@ -10,6 +10,7 @@ from typing import IO
 
 from orderbot.db import Database
 from orderbot.money import Currency
+from orderbot.shop.choices import with_choices
 from orderbot.shop.hours import Schedule
 from orderbot.shop.orders import OPEN
 
@@ -110,7 +111,8 @@ class Reports:
             "SELECT * FROM orders WHERE placed_at >= ? AND placed_at < ? ORDER BY id", start, end
         ):
             lines = self.db.all(
-                "SELECT name, quantity FROM order_items WHERE order_id = ? ORDER BY rowid",
+                "SELECT name, option_names, quantity FROM order_items WHERE order_id = ? "
+                "ORDER BY id",
                 row["id"],
             )
             placed = self.schedule.local(datetime.fromtimestamp(row["placed_at"], UTC))
@@ -122,7 +124,10 @@ class Reports:
                 row["name"],
                 row["phone"],
                 row["address"] or "",
-                "; ".join(f"{line['quantity']} x {line['name']}" for line in lines),
+                "; ".join(
+                    f"{line['quantity']} x {with_choices(line['name'], line['option_names'])}"
+                    for line in lines
+                ),
                 row["note"] or "",
                 money(row["subtotal"]),
                 money(row["delivery_fee"]),

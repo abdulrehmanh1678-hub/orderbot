@@ -23,7 +23,7 @@ SAM = 1
 def place(shop: Shop, cart: dict[int, int], *, delivery: bool = False, note: str = "") -> Order:
     shop.customers.seen(SAM, "Sam", None)
     for item, quantity in cart.items():
-        shop.carts.set(SAM, item, quantity)
+        shop.carts.set(SAM, item, quantity, shop.choices.choose(item).code)
     shop.checkout.begin(SAM)
     shop.checkout.choose_fulfilment(SAM, "delivery" if delivery else "pickup")
     if delivery:
@@ -233,7 +233,7 @@ def test_the_database_refuses_impossible_numbers(shop: Shop):
         "UPDATE items SET price = -1 WHERE id = 1",
         "UPDATE orders SET total = total + 1",
         "UPDATE order_items SET quantity = 0",
-        "INSERT INTO cart_lines VALUES (1, 999, 1)",
+        "INSERT INTO cart_lines (customer_id, item_id, quantity) VALUES (1, 999, 1)",
     ):
         with pytest.raises(sqlite3.IntegrityError):
             shop.db.execute(statement)

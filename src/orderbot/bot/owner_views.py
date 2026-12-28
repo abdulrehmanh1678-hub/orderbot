@@ -8,6 +8,7 @@ from html import escape
 from orderbot.bot.callbacks import (
     Admin,
     EditCategory,
+    EditGroup,
     EditHours,
     EditItem,
     ExpectAt,
@@ -18,6 +19,7 @@ from orderbot.bot.callbacks import (
     RemoveDayOff,
     ShowReport,
 )
+from orderbot.bot.customer_views import option_text
 from orderbot.bot.outbox import Screen
 from orderbot.bot.views import (
     STATUS_WORDS,
@@ -29,6 +31,7 @@ from orderbot.bot.views import (
     order_time_text,
     totals_text,
 )
+from orderbot.shop.choices import MAX_GROUPS, PICK_ANY, Group
 from orderbot.shop.hours import DAY_NAMES, spans_text
 from orderbot.shop.orders import Order, Status
 from orderbot.shop.shop import Shop
@@ -229,6 +232,10 @@ def edit_item(shop: Shop, item_id: int) -> Screen:
         f"Portions: {stock}",
         f"On the menu: {'yes' if item.available else 'marked as sold out'}",
     ]
+    text += [
+        f"{escape(group.name)}: {escape(', '.join(option.name for option in group.options))}"
+        for group in shop.choices.groups(item_id)
+    ]
 
     def act(label: str, name: str) -> Row:
         return [button(label, EditItem(id=item_id, act=name))]
@@ -240,9 +247,58 @@ def edit_item(shop: Shop, item_id: int) -> Screen:
         toggle,
         act("Price", "price") + act("Portions left", "stock"),
         act("Name", "name") + act("Description", "description"),
+        act("Sizes and extras", "choices"),
         act("Remove from the menu", "remove"),
         [button("Back", EditCategory(id=item.category_id))],
     )
+
+
+def edit_choices(shop: Shop, item_id: int) -> Screen:
+    item = shop.catalog.live_item(item_id)
+    groups = shop.choices.groups(item_id)
+    rows = [[button(group.name, EditGroup(id=group.id))] for group in groups]
+    if len(groups) < MAX_GROUPS:
+        rows += [
+            [button("Add a choice, like the size", EditItem(id=item_id, act="add_choice"))],
+            [button("Add extras", EditItem(id=item_id, act="add_extras"))]
+            if not any(group.pick == PICK_ANY for group in groups)
+            else [],
+        ]
+    return (
+        f"<b>{escape(item.name)}</b>\n\n"
+        "Customers pick one answer for a choice, like the size, and any number of extras.",
+        keyboard(*rows, [button("Back", EditItem(id=item_id))]),
+    )
+
+
+def edit_group(shop: Shop, group: Group) -> Screen:
+    item = shop.catalog.live_item(group.item_id)
+    text = [f"<b>{escape(item.name)}: {escape(group.name)}</b>", ""]
+    text += [escape(option_text(shop, option.name, option.price)) for option in group.options]
+    return "\n".join(text), keyboard(
+        [
+            button("Change", EditGroup(id=group.id, act="change")),
+            button("Remove", EditGroup(id=group.id, act="remove")),
+        ],
+        [button("Back", EditItem(id=item.id, act="choices"))],
+    )
+
+
+OPTIONS_QUESTION = (
+    "Send one on each line. Put a plus and a price after those that cost more, like this:\n\n"
+    "<code>Regular\nLarge +2.50</code>"
+)
+
+
+def ask_options(shop: Shop, name: str, now: Group | None = None) -> str:
+    text = f"What can people pick for {escape(name)}? {OPTIONS_QUESTION}"
+    if now is not None:
+        lines = [
+            f"{option.name} +{shop.money.plain(option.price)}" if option.price else option.name
+            for option in now.options
+        ]
+        text += f"\n\nIt is this now:\n\n<code>{escape(chr(10).join(lines))}</code>"
+    return text
 
 
 def confirm_remove_item(shop: Shop, item_id: int) -> Screen:

@@ -142,6 +142,60 @@ MIGRATIONS = [
     ) STRICT;
     CREATE INDEX outbox_by_chat ON outbox (chat_id, id);
     """,
+    """
+    -- Questions about an item, such as its size, and the answers on offer. Carts and orders
+    -- name options by id, so an id is never used again.
+    CREATE TABLE option_groups (
+        id INTEGER PRIMARY KEY,
+        item_id INTEGER NOT NULL REFERENCES items (id),
+        name TEXT NOT NULL,
+        pick TEXT NOT NULL CHECK (pick IN ('one', 'any'))
+    ) STRICT;
+    CREATE INDEX option_groups_by_item ON option_groups (item_id);
+
+    CREATE TABLE options (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id INTEGER NOT NULL REFERENCES option_groups (id),
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        price INTEGER NOT NULL CHECK (price >= 0),
+        UNIQUE (group_id, position)
+    ) STRICT;
+
+    -- An item can now stand in a cart or an order several times, once for each combination.
+    ALTER TABLE cart_lines RENAME TO old_cart_lines;
+    CREATE TABLE cart_lines (
+        id INTEGER PRIMARY KEY,
+        customer_id INTEGER NOT NULL REFERENCES customers (id),
+        item_id INTEGER NOT NULL REFERENCES items (id),
+        options TEXT NOT NULL DEFAULT '',
+        quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 50),
+        UNIQUE (customer_id, item_id, options)
+    ) STRICT;
+    INSERT INTO cart_lines (customer_id, item_id, quantity)
+        SELECT customer_id, item_id, quantity FROM old_cart_lines ORDER BY rowid;
+    DROP TABLE old_cart_lines;
+
+    ALTER TABLE order_items RENAME TO old_order_items;
+    CREATE TABLE order_items (
+        id INTEGER PRIMARY KEY,
+        order_id INTEGER NOT NULL REFERENCES orders (id),
+        item_id INTEGER NOT NULL REFERENCES items (id),
+        name TEXT NOT NULL,
+        -- The ids, to order the same again, and the names as they were.
+        options TEXT NOT NULL DEFAULT '',
+        option_names TEXT NOT NULL DEFAULT '',
+        unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        -- Whether these portions came out of a limited stock, and go back if it falls through.
+        counted INTEGER NOT NULL CHECK (counted IN (0, 1)),
+        UNIQUE (order_id, item_id, options)
+    ) STRICT;
+    INSERT INTO order_items (order_id, item_id, name, unit_price, quantity, counted)
+        SELECT order_id, item_id, name, unit_price, quantity, counted
+        FROM old_order_items ORDER BY rowid;
+    DROP TABLE old_order_items;
+    """,
 ]
 
 

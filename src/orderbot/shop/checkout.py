@@ -60,7 +60,7 @@ class Quote:
         """Changes when anything the customer agreed to changes: food, price, place or time."""
         agreed = [
             [
-                [line.item.id, line.item.name, line.item.price, line.quantity]
+                [line.item.id, line.chosen.code, line.name, line.price, line.quantity]
                 for line in self.cart.lines
             ],
             astuple(self.draft),
@@ -143,7 +143,7 @@ class Checkout:
             raise ShopError("Your cart is empty.")
         if cart.problems:
             line = cart.problems[0]
-            raise ShopError(f"{line.item.name}: {line.problem}. Please change your cart first.")
+            raise ShopError(f"{line.name}: {line.problem}. Please change your cart first.")
         self._check_taking_orders()
         if self.orders.waiting(customer_id) >= MAX_WAITING_ORDERS:
             raise ShopError(
@@ -297,12 +297,14 @@ class Checkout:
         )
         for line in quote.cart.lines:
             self.db.execute(
-                "INSERT INTO order_items (order_id, item_id, name, unit_price, quantity, counted) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO order_items (order_id, item_id, name, options, option_names, "
+                "unit_price, quantity, counted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 order_id,
                 line.item.id,
                 line.item.name,
-                line.item.price,
+                line.chosen.code,
+                line.chosen.names,
+                line.price,
                 line.quantity,
                 int(line.item.stock is not None),
             )

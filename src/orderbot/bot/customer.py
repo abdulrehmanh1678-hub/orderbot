@@ -152,7 +152,7 @@ def customer_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
         shop: Shop,
         event_from_user: User,
     ) -> None:
-        reply.show(views.item(shop, event_from_user.id, callback_data.id))
+        reply.show(views.item(shop, event_from_user.id, callback_data.id, callback_data.options))
 
     @router.callback_query(SetQuantity.filter())
     async def set_quantity(
@@ -162,9 +162,9 @@ def customer_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
         shop: Shop,
         event_from_user: User,
     ) -> None:
-        customer_id = event_from_user.id
+        customer_id, options = event_from_user.id, callback_data.options
         try:
-            shop.carts.set(customer_id, callback_data.item, callback_data.to)
+            shop.carts.set(customer_id, callback_data.item, callback_data.to, options)
         except ShopError as error:
             reply.toast(str(error), alert=True)
         if callback_data.view == "cart":
@@ -172,7 +172,7 @@ def customer_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
         elif shop.catalog.item(callback_data.item).archived:
             reply.show(views.menu(shop, customer_id))
         else:
-            reply.show(views.item(shop, customer_id, callback_data.item))
+            reply.show(views.item(shop, customer_id, callback_data.item, options))
 
     # Checkout
 

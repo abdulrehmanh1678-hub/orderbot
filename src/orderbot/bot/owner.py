@@ -17,6 +17,7 @@ from orderbot.bot import owner_views as views
 from orderbot.bot.callbacks import (
     Admin,
     EditCategory,
+    EditGroup,
     EditHours,
     EditItem,
     ExpectAt,
@@ -32,6 +33,7 @@ from orderbot.bot.middleware import Reply
 from orderbot.bot.outbox import Outbox
 from orderbot.bot.views import STATUS_WORDS, button, keyboard
 from orderbot.errors import ShopError
+from orderbot.shop.choices import EXTRAS, PICK_ANY, PICK_ONE, parse_options
 from orderbot.shop.hours import DAY_NAMES, parse_spans, spans_text
 from orderbot.shop.orders import AlreadyDone, Order, Status
 from orderbot.shop.shop import Shop
@@ -55,6 +57,8 @@ class Asking(StatesGroup):
     item_stock = State()
     item_name = State()
     item_description = State()
+    choice_name = State()
+    choice_options = State()
     hours = State()
     day_off = State()
 
@@ -317,6 +321,18 @@ def owner_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
             reply.show((question.format(escape(item.name)), _back(EditItem(id=item.id))))
             await state.set_state(asking)
             await state.set_data({"item": item.id})
+        elif act == "choices":
+            reply.show(views.edit_choices(shop, item.id))
+        elif act == "add_choice":
+            question = f"What is there to choose for {escape(item.name)}? For example: Size"
+            reply.show((question, _back(EditItem(id=item.id, act="choices"))))
+            await state.set_state(Asking.choice_name)
+            await state.set_data({"item": item.id})
+        elif act == "add_extras":
+            question = views.ask_options(shop, EXTRAS)
+            reply.show((question, _back(EditItem(id=item.id, act="choices"))))
+            await state.set_state(Asking.choice_options)
+            await state.set_data({"item": item.id, "name": EXTRAS, "pick": PICK_ANY})
         elif act == "remove":
             reply.show(views.confirm_remove_item(shop, item.id))
         elif act == "remove_yes":
@@ -347,6 +363,44 @@ def owner_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
             shop.catalog.describe_item(item.id, text)
         await state.clear()
         reply.show(views.edit_item(shop, item.id))
+
+    @router.callback_query(EditGroup.filter())
+    async def edit_group(
+        query: CallbackQuery, callback_data: EditGroup, reply: Reply, shop: Shop, state: FSMContext
+    ) -> None:
+        group, act = shop.choices.group(callback_data.id), callback_data.act
+        if act == "change":
+            question = views.ask_options(shop, group.name, group)
+            reply.show((question, _back(EditGroup(id=group.id))))
+            await state.set_state(Asking.choice_options)
+            await state.set_data({"group": group.id})
+        elif act == "remove":
+            shop.choices.remove(group.id)
+            reply.toast(f"{group.name} is gone.")
+            reply.show(views.edit_choices(shop, group.item_id))
+        else:
+            reply.show(views.edit_group(shop, group))
+
+    @router.message(StateFilter(Asking.choice_name), WORDS)
+    async def choice_name(message: Message, reply: Reply, shop: Shop, state: FSMContext) -> None:
+        item_id = (await state.get_data())["item"]
+        name = shop.choices.check_name(item_id, message.text or "")
+        await state.set_state(Asking.choice_options)
+        await state.update_data(name=name, pick=PICK_ONE)
+        back = _back(EditItem(id=item_id, act="choices"))
+        reply.show((views.ask_options(shop, name), back))
+
+    @router.message(StateFilter(Asking.choice_options), WORDS)
+    async def choice_options(message: Message, reply: Reply, shop: Shop, state: FSMContext) -> None:
+        data = await state.get_data()
+        options = parse_options(message.text or "", shop.money)
+        if "group" in data:
+            shop.choices.set_options(data["group"], options)
+            group_id = data["group"]
+        else:
+            group_id = shop.choices.add(data["item"], data["name"], data["pick"], options).id
+        await state.clear()
+        reply.show(views.edit_group(shop, shop.choices.group(group_id)))
 
     # Hours
 

@@ -28,6 +28,9 @@ OWNER_BUTTONS = [
     "eitm:1:price",
     "eitm:1:sold_out",
     "eitm:1:remove_yes",
+    "eitm:1:add_extras",
+    "egrp:1:change",
+    "egrp:1:remove",
     "hrs:0",
     "off:739000",
     "rep:739000",
@@ -56,7 +59,16 @@ async def test_customers_cannot_use_owner_commands(world: World):
 async def test_customers_cannot_forge_owner_buttons(world: World, data: str):
     await world.sam.order_pickup()
     db = world.app.db
-    tables = ("orders", "items", "categories", "hours", "days_off", "flags")
+    tables = (
+        "orders",
+        "items",
+        "options",
+        "option_groups",
+        "categories",
+        "hours",
+        "days_off",
+        "flags",
+    )
     before = [[tuple(row) for row in db.all(f"SELECT * FROM {table}")] for table in tables]  # noqa: S608
     await world.sam.press_data(data)
     after = [[tuple(row) for row in db.all(f"SELECT * FROM {table}")] for table in tables]  # noqa: S608
@@ -78,10 +90,17 @@ async def test_customers_cannot_see_or_cancel_each_others_orders(world: World):
 @pytest.mark.parametrize(
     "data",
     [
-        "qty:1:999:item",
-        "qty:1:-5:cart",
-        "qty:12345:1:item",
-        "item:99999999999999999999999",
+        "qty:1:999:item:",
+        "qty:1:-5:cart:",
+        "qty:12345:1:item:",
+        "qty:3:1:item:",
+        "qty:3:1:item:1.2",
+        "qty:3:1:item:4.1",
+        "qty:3:1:item:1.3.99",
+        "qty:1:1:item:1",
+        "qty:1:1:item",
+        "item:99999999999999999999999:",
+        "item:3:9.9.9.x",
         "cat:0",
         "time:1",
         "day:-4",

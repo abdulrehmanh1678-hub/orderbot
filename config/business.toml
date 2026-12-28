@@ -41,7 +41,10 @@ category = "Bowls"
 items = [
     { name = "Smoky lentil bowl", price = 9.50, description = "Red lentils, charred peppers, yoghurt and herbs." },
     { name = "Braised beef bowl", price = 12.75, description = "Eight-hour beef over rice with pickled onions." },
-    { name = "Lemon chicken bowl", price = 11.25, description = "Grilled thigh, green rice, cucumber and mint." },
+    { name = "Lemon chicken bowl", price = 11.25, description = "Grilled thigh, green rice, cucumber and mint.", choices = [
+        { name = "Size", options = ["Regular", "Large +2.50"] },
+        { name = "Heat", options = ["Mild", "Hot"] },
+    ], extras = ["Extra chicken +3.00", "Avocado +1.50", "Flatbread +2.00"] },
     { name = "Slow lamb shank", price = 16.90, description = "One big batch a day. When it's gone, it's gone.", stock = 8 },
 ]
 

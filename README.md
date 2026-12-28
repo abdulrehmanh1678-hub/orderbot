@@ -29,6 +29,7 @@ owner on the right.
 **For customers**
 
 - Browse the menu, fill a cart, and see at once what has sold out or is running low.
+- Pick a size, answer other questions about a dish and add extras, with the price on the button.
 - Choose pickup or delivery, then as soon as possible or a time within opening hours.
 - Check the whole order with tax and delivery before confirming, and change any part of it.
 - Get a message at each stage, cancel until the kitchen answers, and repeat an old order.
@@ -42,8 +43,8 @@ owner on the right.
 - Change the time when the kitchen runs late, and the customer hears about it.
 - Get a reminder of an order that waits for an answer. After an hour without one, the bot turns the
   order down itself, so no customer waits for food that isn't coming.
-- Change prices, names, descriptions and sections, mark things as sold out, or set how many portions
-  are left.
+- Change prices, names, descriptions, sections, sizes and extras, mark things as sold out, or set how
+  many portions are left.
 - Set opening hours for each day, including split shifts and closing after midnight, add days off,
   and pause orders with one button.
 - See the day's totals and best sellers, and export orders to CSV.
@@ -135,7 +136,7 @@ uv run pytest
 uv run ruff check . && uv run mypy
 ```
 
-There are 305 tests. Most hold whole conversations: the real bot runs, talks HTTP to the stand-in,
+There are 341 tests. Most hold whole conversations: the real bot runs, talks HTTP to the stand-in,
 and simulated people press the buttons they can see. The stand-in refuses what Telegram documents as
 errors, such as broken markup, button data over 64 bytes, or an edit that changes nothing. Other
 tests drop connections, return errors, block the bot, and let four people press random buttons with
@@ -148,8 +149,9 @@ the bot to customers.
 ## Limits
 
 - One shop and one language for each bot. The texts are in English, in `bot/*_views.py`.
-- No online payment, delivery zones, item options such as sizes, or photos. An owner turns down an
-  address that is too far.
+- No online payment, delivery zones or photos. An owner turns down an address that is too far.
+- An item takes up to three questions, extras included, and up to six answers go with one portion. All
+  sizes of an item share its number of portions left.
 - Run one copy of the bot. It fetches updates itself (long polling), so it needs no domain or open
   port, but two copies with the same token would compete.
 - If the connection drops after Telegram accepts a message and before the bot hears so, that one

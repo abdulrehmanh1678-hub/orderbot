@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from orderbot.errors import ConfigError, ShopError
 from orderbot.money import Currency
+from orderbot.shop.choices import EXTRAS, MAX_GROUPS, MAX_OPTION_NAME, parse_options
 from orderbot.shop.hours import WEEKDAYS, Span, parse_spans
 from orderbot.shop.pricing import PriceRules
 
@@ -70,11 +71,31 @@ class OrderRules(_Strict):
         return self
 
 
+class SeedChoice(_Strict):
+    """A question with one answer, such as the size. Options look like ``Large +2.50``."""
+
+    name: Annotated[str, Field(min_length=1, max_length=MAX_OPTION_NAME)]
+    options: Annotated[list[str], Field(min_length=2)]
+
+
 class SeedItem(_Strict):
     name: Name
     price: Decimal
     description: Annotated[str, Field(max_length=300)] = ""
     stock: Annotated[int, Field(ge=0, le=9999)] | None = None
+    choices: Annotated[list[SeedChoice], Field(max_length=MAX_GROUPS)] = []
+    extras: list[str] = []
+
+    @model_validator(mode="after")
+    def _choices_fit(self) -> SeedItem:
+        names = [choice.name.casefold() for choice in self.choices]
+        if self.extras:
+            names.append(EXTRAS.casefold())
+        if len(names) > MAX_GROUPS:
+            raise ValueError(f"{self.name} can have {MAX_GROUPS} choices at most, extras included")
+        if len(set(names)) < len(names):
+            raise ValueError(f"{self.name} has two choices with the same name")
+        return self
 
 
 class SeedCategory(_Strict):
@@ -99,6 +120,9 @@ class Business(_Strict):
             for category in self.menu:
                 for item in category.items:
                     self.money.from_decimal(item.price)
+                    for options in [*(choice.options for choice in item.choices), item.extras]:
+                        if options:
+                            parse_options("\n".join(options), self.money)
         except ShopError as error:
             raise ValueError(str(error)) from error
         return self

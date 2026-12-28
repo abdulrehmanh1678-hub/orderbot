@@ -9,7 +9,8 @@ from enum import StrEnum
 from orderbot.clock import Clock
 from orderbot.db import Database
 from orderbot.errors import ShopError
-from orderbot.shop.carts import Carts, most_of
+from orderbot.shop.carts import Carts
+from orderbot.shop.choices import with_choices
 from orderbot.shop.pricing import Totals
 
 
@@ -37,9 +38,15 @@ OPEN = [status for status in Status if not status.finished]
 @dataclass(frozen=True)
 class OrderLine:
     item_id: int
-    name: str
+    item_name: str
+    options: str
+    option_names: str
     unit_price: int
     quantity: int
+
+    @property
+    def name(self) -> str:
+        return with_choices(self.item_name, self.option_names)
 
     @property
     def total(self) -> int:
@@ -98,9 +105,7 @@ class Orders:
         self.carts = carts
 
     def _order(self, row: sqlite3.Row) -> Order:
-        lines = self.db.all(
-            "SELECT * FROM order_items WHERE order_id = ? ORDER BY rowid", row["id"]
-        )
+        lines = self.db.all("SELECT * FROM order_items WHERE order_id = ? ORDER BY id", row["id"])
         return Order(
             id=row["id"],
             customer_id=row["customer_id"],
@@ -117,7 +122,14 @@ class Orders:
             placed_at=row["placed_at"],
             completed_at=row["completed_at"],
             lines=[
-                OrderLine(line["item_id"], line["name"], line["unit_price"], line["quantity"])
+                OrderLine(
+                    line["item_id"],
+                    line["name"],
+                    line["options"],
+                    line["option_names"],
+                    line["unit_price"],
+                    line["quantity"],
+                )
                 for line in lines
             ],
         )
@@ -206,8 +218,10 @@ class Orders:
         if target in {Status.REJECTED, Status.CANCELLED}:
             # An item whose limit was lifted since stays without one: NULL plus a number is NULL.
             self.db.execute(
-                "UPDATE items SET stock = stock + taken.quantity FROM order_items AS taken "
-                "WHERE taken.order_id = ? AND taken.counted AND items.id = taken.item_id",
+                "UPDATE items SET stock = stock + taken.quantity FROM "
+                "(SELECT item_id, sum(quantity) AS quantity FROM order_items "
+                "WHERE order_id = ? AND counted GROUP BY item_id) AS taken "
+                "WHERE items.id = taken.item_id",
                 order.id,
             )
         return self.get(order.id)
@@ -237,15 +251,19 @@ class Orders:
     def order_again(self, order: Order) -> list[str]:
         """Fill the cart from an old order at today's prices. Returns what couldn't be added."""
         missing = []
+        customer, carts = order.customer_id, self.carts
         for line in order.lines:
-            most = most_of(self.carts.catalog.item(line.item_id))
-            have = self.carts.quantity(order.customer_id, line.item_id)
+            have = carts.quantity(customer, line.item_id, line.options)
+            most = carts.most(customer, carts.catalog.item(line.item_id), line.options)
             wanted = max(have, line.quantity)
             if min(wanted, most) < wanted:
                 missing.append(line.name)
             if have < min(wanted, most):
-                self.carts.set(order.customer_id, line.item_id, min(wanted, most))
-        return missing
+                try:
+                    carts.set(customer, line.item_id, min(wanted, most), line.options)
+                except ShopError:
+                    missing.append(line.name)
+        return list(dict.fromkeys(missing))
 
     def due_for_reminder(self, after_minutes: int) -> list[Order]:
         """New orders nobody has answered: after a while, then each time after twice as long."""

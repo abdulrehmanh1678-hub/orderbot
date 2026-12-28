@@ -8,6 +8,7 @@ from orderbot.db import Database
 from orderbot.shop.carts import Carts
 from orderbot.shop.catalog import Catalog
 from orderbot.shop.checkout import Checkout
+from orderbot.shop.choices import EXTRAS, PICK_ANY, PICK_ONE, Choices, parse_options
 from orderbot.shop.customers import Customers
 from orderbot.shop.hours import Schedule
 from orderbot.shop.orders import Orders
@@ -23,7 +24,8 @@ class Shop:
         self.db = db
         self.clock = clock
         self.catalog = Catalog(db, self.money)
-        self.carts = Carts(db, self.catalog)
+        self.choices = Choices(db)
+        self.carts = Carts(db, self.catalog, self.choices)
         self.customers = Customers(db)
         self.schedule = Schedule(
             db,
@@ -57,13 +59,19 @@ class Shop:
             for section in business.menu:
                 category = self.catalog.add_category(section.category)
                 for item in section.items:
-                    self.catalog.add_item(
+                    added = self.catalog.add_item(
                         category.id,
                         item.name,
                         self.money.from_decimal(item.price),
                         item.description,
                         item.stock,
                     )
+                    for choice in item.choices:
+                        options = parse_options("\n".join(choice.options), self.money)
+                        self.choices.add(added.id, choice.name, PICK_ONE, options)
+                    if item.extras:
+                        options = parse_options("\n".join(item.extras), self.money)
+                        self.choices.add(added.id, EXTRAS, PICK_ANY, options)
             for weekday, spans in business.weekly_hours.items():
                 self.schedule.set_day(weekday, spans)
             self.db.execute("INSERT INTO flags (name, value) VALUES ('seeded', '1')")

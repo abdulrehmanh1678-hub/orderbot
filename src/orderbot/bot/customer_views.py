@@ -32,8 +32,9 @@ from orderbot.bot.views import (
     order_time_text,
     totals_text,
 )
-from orderbot.shop.carts import most_of
+from orderbot.shop.catalog import Item
 from orderbot.shop.checkout import Quote, Step
+from orderbot.shop.choices import MAX_CHOSEN, PICK_ONE
 from orderbot.shop.hours import DAY_NAMES, spans_text
 from orderbot.shop.orders import Order, Status
 from orderbot.shop.shop import Shop
@@ -114,7 +115,7 @@ def category(shop: Shop, customer_id: int, category_id: int) -> Screen:
     section = shop.catalog.category(category_id)
     rows = []
     for item in shop.catalog.items(category_id):
-        price = shop.money.format(item.price) if item.orderable else "sold out"
+        price = price_text(shop, item) if item.orderable else "sold out"
         have = shop.carts.quantity(customer_id, item.id)
         prefix = f"{have} × " if have else ""
         rows.append([button(f"{prefix}{item.name}  {price}", ShowItem(id=item.id))])
@@ -123,33 +124,75 @@ def category(shop: Shop, customer_id: int, category_id: int) -> Screen:
     )
 
 
-def item(shop: Shop, customer_id: int, item_id: int) -> Screen:
+def price_text(shop: Shop, dish: Item) -> str:
+    """The price of an item, or the lowest one when it depends on the size."""
+    lowest, varies = dish.price, False
+    for group in shop.choices.groups(dish.id):
+        if group.pick == PICK_ONE:
+            prices = [option.price for option in group.options]
+            lowest += min(prices)
+            varies = varies or min(prices) != max(prices)
+    return f"from {shop.money.format(lowest)}" if varies else shop.money.format(lowest)
+
+
+def option_text(shop: Shop, name: str, price: int) -> str:
+    return f"{name}  +{shop.money.format(price)}" if price else name
+
+
+def item(shop: Shop, customer_id: int, item_id: int, options: str = "") -> Screen:
     dish = shop.catalog.live_item(item_id)
-    have = shop.carts.quantity(customer_id, item_id)
-    lines = [f"<b>{escape(dish.name)}</b>  {shop.money.format(dish.price)}"]
+    chosen = shop.choices.choose(item_id, options)
+    have = shop.carts.quantity(customer_id, item_id, chosen.code)
+    price = dish.price + chosen.price
+    lines = [f"<b>{escape(dish.name)}</b>  {price_text(shop, dish)}"]
     if dish.description:
         lines.append(escape(dish.description))
+    rows: list[Row] = []
+    for number, group in enumerate(shop.choices.groups(item_id)):
+        picked = [option for option in chosen.options if option.group_id == group.id]
+        names = ", ".join(option.name for option in picked)
+        answer = f"<b>{escape(names)}</b>" if picked else "none"
+        lines += [""] if number == 0 else []
+        lines.append(f"{escape(group.name)}: {answer}")
+        rows += grid(
+            [
+                button(
+                    ("✓ " if option in picked else "")
+                    + option_text(shop, option.name, option.price),
+                    ShowItem(id=item_id, options=shop.choices.toggled(group, chosen, option)),
+                )
+                for option in group.options
+            ],
+            2,
+        )
+    if len(chosen.options) == MAX_CHOSEN:
+        lines.append("That's as many as fit.")
     if not dish.orderable:
         lines += ["", "Sold out for now."]
     elif dish.stock is not None and dish.stock <= 5:
         lines += ["", f"Only {dish.stock} left."]
     if have:
-        lines += ["", f"In your cart: {have} for {shop.money.format(dish.price * have)}"]
+        lines += ["", f"In your cart: {have} for {shop.money.format(price * have)}"]
+    add = f"Add to cart for {shop.money.format(price)}" if rows else "Add to cart"
     return "\n".join(lines), keyboard(
-        quantity_row(shop, item_id, have, "item"),
+        *rows,
+        quantity_row(shop, customer_id, dish, have, "item", chosen.code, add=add),
         cart_button(shop, customer_id),
         [button("Back", ShowCategory(id=dish.category_id))],
     )
 
 
-def quantity_row(shop: Shop, item_id: int, have: int, view: str) -> Row:
-    dish = shop.catalog.item(item_id)
+def quantity_row(
+    shop: Shop, customer_id: int, dish: Item, have: int, view: str, options: str, *, add: str = ""
+) -> Row:
+    def to(quantity: int) -> SetQuantity:
+        return SetQuantity(item=dish.id, to=quantity, view=view, options=options)
+
     row = []
     if have:
-        row.append(button("−", SetQuantity(item=item_id, to=have - 1, view=view)))
-    if have < most_of(dish):
-        label = "+" if have else "Add to cart"
-        row.append(button(label, SetQuantity(item=item_id, to=have + 1, view=view)))
+        row.append(button("−", to(have - 1)))
+    if have < shop.carts.most(customer_id, dish, options):
+        row.append(button("+" if have else add, to(have + 1)))
     return row
 
 
@@ -163,17 +206,15 @@ def cart(shop: Shop, customer_id: int) -> Screen:
     rows: list[Row] = []
     for line in contents.lines:
         total = shop.money.format(line.total)
-        text.append(f"{line.quantity} × {escape(line.item.name)}  {total}")
+        text.append(f"{line.quantity} × {escape(line.name)}  {total}")
         if line.problem:
             text.append(f"<i>This one is {line.problem}. Please take it out or order fewer.</i>")
-        minus, *plus = quantity_row(shop, line.item.id, line.quantity, "cart")
-        rows.append(
-            [
-                minus,
-                button(f"{line.quantity} × {line.item.name}"[:40], ShowItem(id=line.item.id)),
-                *plus,
-            ]
+        minus, *plus = quantity_row(
+            shop, customer_id, line.item, line.quantity, "cart", line.options
         )
+        label = f"{line.quantity} × {line.name}"
+        look = ShowItem(id=line.item.id, options=line.chosen.code)
+        rows.append([minus, button(label[:40], look), *plus])
     text += ["", f"<b>{shop.money.format(contents.subtotal)}</b>"]
     if shop.rules.tax_basis_points or shop.rules.delivery_fee:
         text.append("Tax and delivery are added at the next step.")
@@ -283,7 +324,7 @@ def _review(shop: Shop, quote: Quote) -> Screen:
     text = [
         "<b>Please check your order</b>",
         "",
-        food_text(shop, ((li.quantity, li.item.name, li.total) for li in quote.cart.lines)),
+        food_text(shop, ((li.quantity, li.name, li.total) for li in quote.cart.lines)),
         "",
         totals_text(shop, quote.totals, delivery=draft.delivery),
         "",

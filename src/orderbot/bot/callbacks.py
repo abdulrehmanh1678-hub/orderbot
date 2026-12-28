@@ -19,13 +19,17 @@ class ShowCategory(CallbackData, prefix="cat"):
 
 
 class ShowItem(CallbackData, prefix="item"):
+    """``options`` is the combination on the screen, so tapping an option twice changes nothing."""
+
     id: int
+    options: str = ""
 
 
 class SetQuantity(CallbackData, prefix="qty"):
     item: int
     to: int
     view: str
+    options: str = ""
 
 
 class ChooseFulfilment(CallbackData, prefix="ful"):
@@ -99,6 +103,11 @@ class EditCategory(CallbackData, prefix="ecat"):
 
 
 class EditItem(CallbackData, prefix="eitm"):
+    id: int
+    act: str = "view"
+
+
+class EditGroup(CallbackData, prefix="egrp"):
     id: int
     act: str = "view"
 
