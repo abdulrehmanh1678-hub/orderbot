@@ -132,7 +132,7 @@ uv run pytest
 uv run ruff check . && uv run mypy
 ```
 
-There are 295 tests. Most hold whole conversations: the real bot runs, talks HTTP to the stand-in,
+There are 298 tests. Most hold whole conversations: the real bot runs, talks HTTP to the stand-in,
 and simulated people press the buttons they can see. The stand-in refuses what Telegram documents as
 errors, such as broken markup, button data over 64 bytes, or an edit that changes nothing. Other
 tests drop connections, return errors, block the bot, and let four people press random buttons with

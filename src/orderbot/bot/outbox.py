@@ -222,9 +222,10 @@ class Courier:
         except TelegramBadRequest as error:
             if "message is not modified" in error.message:
                 return True
-            if "message to edit not found" in error.message or "can't be edited" in error.message:
-                return False
-            raise
+            # Deleted, too old, or anything else. A new message says the same, and if the text
+            # itself is at fault, Telegram refuses that one too.
+            log.info("Could not edit a message (%s). Sending a new one.", error.message)
+            return False
         return True
 
     async def _send_card(self, chat_id: int, order_id: int) -> None:

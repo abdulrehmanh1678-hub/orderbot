@@ -277,7 +277,9 @@ def customer_router(owner_ids: frozenset[int], outbox: Outbox) -> Router:
         user, contact = event_from_user, message.contact
         if contact is None or contact.user_id != user.id:
             raise ShopError("That's somebody else's contact. Please type your phone number.")
-        phone = clean_phone(contact.phone_number)
+        # Telegram gives the whole number with its country code, but often without the plus, and
+        # without it nobody can tap the number to call.
+        phone = clean_phone("+" + contact.phone_number.lstrip("+ "))
         asked = await state.get_state() == Typing.phone.state
         await state.clear()
         shop.customers.save_phone(user.id, phone)

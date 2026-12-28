@@ -13,6 +13,7 @@ import pytest
 
 from orderbot.db import Database
 from orderbot.shop.orders import Status
+from orderbot.simulator.markup import Refused
 from orderbot.simulator.telegram import Fault
 from tests.world import CONFIG, TOKEN, World
 
@@ -77,6 +78,21 @@ async def test_failed_polling_is_tried_again(world: World):
     assert "Copper Ladle Kitchen" in world.sam.screen
 
 
+async def test_the_bot_still_hears_after_a_quiet_week(make_world, monkeypatch):
+    monkeypatch.setattr("orderbot.bot.app.POLL_SECONDS", 0)
+    world: World = await make_world()
+    await world.sam.say("/start")
+    while world.telegram.calls[-3:] != ["getUpdates"] * 3:
+        await asyncio.sleep(0.01)
+    world.telegram.pass_quiet_week()
+    world.telegram.write(world.sam.person, "/info")
+    for _ in range(200):
+        await asyncio.sleep(0.01)
+        if "12 Example Street" in world.sam.screen:
+            break
+    assert "12 Example Street" in world.sam.screen
+
+
 async def test_an_update_that_cannot_be_saved_is_kept(world: World, monkeypatch):
     """With a full disk nothing can be saved, not even the apology."""
     real, failures = world.app.db.transaction, iter([1, 1])
@@ -108,6 +124,19 @@ async def test_a_deleted_message_is_replaced(world: World):
     owner.person.messages.remove(card)
     await world.sam.tap("See the order", "Cancel this order", "Yes, cancel it")
     assert any("Order #1: cancelled" in text for text in owner.texts)
+
+
+@pytest.mark.parametrize("why", ["MESSAGE_ID_INVALID", "message can't be edited"])
+async def test_an_edit_telegram_refuses_becomes_a_new_message(world: World, monkeypatch, why: str):
+    await world.sam.say("/menu")
+
+    def refuse(params: object) -> None:
+        raise Refused(400, f"Bad Request: {why}")
+
+    monkeypatch.setattr(world.telegram, "_edit_message", refuse)
+    await world.sam.tap("Bowls")
+    assert "Smoky lentil bowl  $9.50" in world.sam.labels
+    assert len(world.sam.bot_messages) == 2
 
 
 async def test_a_message_telegram_refuses_is_dropped(world: World):

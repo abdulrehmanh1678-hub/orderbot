@@ -134,6 +134,10 @@ class App:
                 for raw in updates:
                     await self._handle(raw)
                     fetch.offset = raw["update_id"] + 1
+                if not updates:
+                    # Everything so far is confirmed. After a week without updates Telegram goes on
+                    # from a random number, and one below our offset would never reach us.
+                    fetch.offset = None
             except (TelegramUnauthorizedError, TelegramNotFound) as error:
                 raise ConfigError("Telegram doesn't accept this BOT_TOKEN any more.") from error
             except TelegramRetryAfter as error:

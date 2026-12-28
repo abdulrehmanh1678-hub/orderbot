@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 import pytest
@@ -102,15 +101,16 @@ async def test_pressing_plus_twice_on_the_same_screen_adds_one(world: World):
 
 
 async def test_the_same_update_delivered_twice_counts_once(world: World, caplog):
+    """Telegram sends an update again when the bot stops before it has confirmed it."""
     world.telegram.write(world.sam.person, "/id")
     repeated = dict(world.telegram.updates[-1])
     await world.settle()
+    await world.stop_bot()
     world.telegram.updates.append(repeated)
-    world.telegram._arrived.set()
     with caplog.at_level(logging.INFO):
-        while "was already handled" not in caplog.text:
-            await asyncio.sleep(0.001)
-    await world.settle()
+        await world.start_bot()
+        await world.settle()
+    assert "was already handled" in caplog.text
     assert world.sam.texts == ["Your Telegram id is 2001."]
 
 

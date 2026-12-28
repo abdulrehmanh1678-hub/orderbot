@@ -64,7 +64,7 @@ class Person:
     id: int
     first_name: str
     username: str | None = None
-    phone: str = "+15550123"
+    phone: str = "15550123"
     started: bool = False
     blocked: bool = False
     messages: list[ChatMessage] = field(default_factory=list)
@@ -114,6 +114,10 @@ class FakeTelegram:
     def add_person(self, person: Person) -> Person:
         self.people[person.id] = person
         return person
+
+    def pass_quiet_week(self) -> None:
+        """After a week without updates, Telegram goes on counting from a random number."""
+        self._next["update"] -= 1_000_000
 
     def push(self, update: dict[str, Any]) -> int:
         update_id = self._number("update")
@@ -197,10 +201,13 @@ class FakeTelegram:
             raise Refused(404, "Not Found: method not found")
         return handler(params)
 
-    async def _get_updates(self, params: dict[str, Any]) -> list[dict[str, Any]]:
-        offset = int(params.get("offset", 0))
+    def _forget_before(self, offset: int) -> None:
         while self.updates and self.updates[0]["update_id"] < offset:
             self.updates.popleft()
+
+    async def _get_updates(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        offset = int(params.get("offset", 0))
+        self._forget_before(offset)
         deadline = time.monotonic() + min(float(params.get("timeout", 0)), 50)
         while not self.updates:
             self._arrived.clear()
@@ -209,6 +216,7 @@ class FakeTelegram:
                 await asyncio.wait_for(self._arrived.wait(), timeout=max(0, left))
             except TimeoutError:
                 return []
+            self._forget_before(offset)
         return list(self.updates)[:100]
 
     def _reachable(self, chat_id: Any) -> Person:
